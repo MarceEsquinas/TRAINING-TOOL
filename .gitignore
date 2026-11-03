@@ -1,3 +1,16 @@
 ##ARCHIVOS IGNORADOS POR GIT
 trainning_tool.md
+
 guia_implementacion_nodejs.js
+# Dependencias de Node.js
+node_modules/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Archivos de compilación
+dist/
+# Caché de Vite
+.vite/

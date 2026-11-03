@@ -104,7 +104,7 @@ function FeedbackDetalle({ feedbackId, onBack, onOpenHistorial }) {
                   <dd>{detalle.sensaciones || '-'}</dd>
                 </div>
                 <div>
-                  <dt>Ritmo medio</dt>
+                  <dt>Ritmo medio/pulso</dt>
                   <dd>{detalle.ritmo_medio || detalle.ritmo_rodaje || '-'}</dd>
                 </div>
                 <div>

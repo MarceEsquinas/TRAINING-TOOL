@@ -6,6 +6,7 @@ import {
   fetchPropuestaNuevaSemana,
   createSemanaPlanificacion,
   createSesionPlanificacion,
+  updateSesionPlanificacion,
   registrarResultadoSesionPlanificacion,
   registrarMarcaObjetivoPlanificacion,
   enviarFeedbackSemanaPlanificacion,
@@ -62,6 +63,12 @@ function Planificacion({ atletaId, onBack, rol }) {
   const [sesionKmPlanificados, setSesionKmPlanificados] = useState('')
   const [sesionError, setSesionError] = useState('')
   const [sesionSuccess, setSesionSuccess] = useState('')
+  const [sesionEditandoId, setSesionEditandoId] = useState(null)
+  const [editDescripcion, setEditDescripcion] = useState('')
+  const [editObservaciones, setEditObservaciones] = useState('')
+  const [editKm, setEditKm] = useState('')
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false)
+  const [editError, setEditError] = useState('')
   const [resultadosEdicion, setResultadosEdicion] = useState({})
   const [savingResultadoId, setSavingResultadoId] = useState(null)
   const [resultadoError, setResultadoError] = useState('')
@@ -379,6 +386,47 @@ function Planificacion({ atletaId, onBack, rol }) {
       setSesionError(createSesionError.message || 'No se pudo crear la sesión')
     } finally {
       setCreatingSesion(false)
+    }
+  }
+
+  function handleEditarSesion(sesion) {
+    setEditError('')
+    setSesionEditandoId(sesion.id)
+    setEditDescripcion(sesion.descripcion || '')
+    setEditObservaciones(sesion.observaciones || '')
+    setEditKm(sesion.kilometros_planificados ?? '')
+  }
+
+  function handleCancelarEdicion() {
+    setSesionEditandoId(null)
+    setEditError('')
+  }
+
+  async function handleGuardarEdicion() {
+    if (!editDescripcion.trim()) {
+      setEditError('La descripción es obligatoria')
+      return
+    }
+
+    if (editKm === '' || Number.isNaN(Number(editKm)) || Number(editKm) < 0) {
+      setEditError('Los kilómetros planificados deben ser un número mayor o igual a 0')
+      return
+    }
+
+    try {
+      setGuardandoEdicion(true)
+      setEditError('')
+      await updateSesionPlanificacion(sesionEditandoId, {
+        descripcion: editDescripcion.trim(),
+        observaciones: editObservaciones.trim(),
+        kilometros_planificados: Number(editKm),
+      })
+      setSesionEditandoId(null)
+      await refreshSesionesVisibles()
+    } catch (error) {
+      setEditError(error.message || 'No se pudo editar la sesión')
+    } finally {
+      setGuardandoEdicion(false)
     }
   }
 
@@ -868,9 +916,36 @@ function Planificacion({ atletaId, onBack, rol }) {
                 {sesionesMostradas.map((sesion) => (
                   <li key={sesion.id} className="planificacion__session-item">
                     <strong>{sesion.orden || '-'}</strong>
-                    <span>{sesion.descripcion || '-'}</span>
-                    <span>{sesion.observaciones || '-'}</span>
-                    <span>{sesion.kilometros_planificados ?? '-'} km</span>
+                    {sesionEditandoId === sesion.id ? (
+                      <>
+                        <input
+                          className="planificacion__row-input"
+                          type="text"
+                          value={editDescripcion}
+                          onChange={(event) => setEditDescripcion(event.target.value)}
+                        />
+                        <input
+                          className="planificacion__row-input"
+                          type="text"
+                          value={editObservaciones}
+                          onChange={(event) => setEditObservaciones(event.target.value)}
+                        />
+                        <input
+                          className="planificacion__row-input"
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={editKm}
+                          onChange={(event) => setEditKm(event.target.value)}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <span>{sesion.descripcion || '-'}</span>
+                        <span>{sesion.observaciones || '-'}</span>
+                        <span>{sesion.kilometros_planificados ?? '-'} km</span>
+                      </>
+                    )}
                     <label className="planificacion__row-checkbox" htmlFor={`sesion-check-${sesion.id}`}>
                       <input
                         id={`sesion-check-${sesion.id}`}
@@ -891,19 +966,40 @@ function Planificacion({ atletaId, onBack, rol }) {
                       disabled={!puedeRegistrarResultado || getResultadoStateForSesion(sesion).realizadoSegunPlan || savingResultadoId === sesion.id}
                       placeholder={getResultadoStateForSesion(sesion).realizadoSegunPlan ? 'Automático' : 'Manual'}
                     />
-                    <button
-                      className="planificacion__back"
-                      type="button"
-                      onClick={() => handleGuardarResultadoSesion(sesion)}
-                      disabled={!puedeRegistrarResultado || savingResultadoId === sesion.id}
-                    >
-                      {savingResultadoId === sesion.id ? 'Guardando...' : 'Guardar'}
-                    </button>
+                    <div>
+                      {sesionEditandoId === sesion.id ? (
+                        <>
+                          <button className="planificacion__back" type="button" onClick={handleGuardarEdicion} disabled={guardandoEdicion}>
+                            {guardandoEdicion ? 'Guardando...' : 'Guardar cambios'}
+                          </button>
+                          <button className="planificacion__back" type="button" onClick={handleCancelarEdicion} disabled={guardandoEdicion}>
+                            Cancelar
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            className="planificacion__back"
+                            type="button"
+                            onClick={() => handleGuardarResultadoSesion(sesion)}
+                            disabled={!puedeRegistrarResultado || savingResultadoId === sesion.id}
+                          >
+                            {savingResultadoId === sesion.id ? 'Guardando...' : 'Guardar'}
+                          </button>
+                          {puedeGestionar && (
+                            <button className="planificacion__back" type="button" onClick={() => handleEditarSesion(sesion)}>
+                              Editar
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
 
+            {editError && <p>{editError}</p>}
             {resultadoError && <p>{resultadoError}</p>}
             {resultadoSuccess && <p className="planificacion__success">{resultadoSuccess}</p>}
           </article>

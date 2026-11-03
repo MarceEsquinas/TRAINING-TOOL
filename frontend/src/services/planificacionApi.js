@@ -175,6 +175,33 @@ export async function createSesionPlanificacion(atletaId, semanaId, payload) {
   return data.data
 }
 
+export async function updateSesionPlanificacion(sesionId, payload) {
+  if (!sesionId) {
+    throw new Error('Se requiere sesionId para editar una sesión')
+  }
+
+  let response
+  try {
+    response = await fetchWithAuth(`${API_BASE_URL}/sesionesEntrenamiento/${sesionId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload || {}),
+    })
+  } catch (error) {
+    throw mapNetworkError(error, 'No se pudo editar la sesión de entrenamiento')
+  }
+
+  if (!response.ok) {
+    throw new Error(await getErrorMessageFromResponse(response, 'No se pudo editar la sesión de entrenamiento'))
+  }
+
+  const data = await response.json()
+  if (!data.success || !data.data) {
+    throw new Error('El backend devolvió una respuesta de edición de sesión no válida')
+  }
+  return data.data
+}
+
 export async function registrarResultadoSesionPlanificacion(atletaId, semanaId, sesionId, payload) {
   if (!atletaId) {
     throw new Error('Se requiere atletaId para registrar el resultado de una sesión')

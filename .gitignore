@@ -2,6 +2,7 @@
 trainning_tool.md
 
 guia_implementacion_nodejs.js
+
 # Dependencias de Node.js
 node_modules/
 
@@ -12,5 +13,14 @@ node_modules/
 
 # Archivos de compilación
 dist/
+
 # Caché de Vite
 .vite/
+
+# Global OS/editor files
+.DS_Store
+Thumbs.db
+
+# Local editor settings (optional to share)
+.vscode/*
+!.vscode/extensions.json

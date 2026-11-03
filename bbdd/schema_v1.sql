@@ -10,38 +10,64 @@ CREATE EXTENSION IF NOT EXISTS btree_gist;
 -- ENUM TYPES
 -- ====================================================================
 
-CREATE TYPE rol_enum AS ENUM ('ADMIN', 'ATLETA');
+CREATE TYPE rol_enum AS ENUM ('ADMIN', 'ENTRENADOR', 'ATLETA');
 CREATE TYPE sexo_enum AS ENUM ('M', 'F', 'OTRO');
 
 -- ====================================================================
 -- TABLA: usuario
--- Descripción: Usuarios del sistema (admins y atletas)
+-- Descripción: Usuarios del sistema. Es la única identidad de acceso.
 -- ====================================================================
 
 CREATE TABLE usuario (
     id SERIAL PRIMARY KEY,
     username VARCHAR(50) UNIQUE NOT NULL,
+    email VARCHAR(150) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     rol rol_enum NOT NULL DEFAULT 'ATLETA',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-COMMENT ON TABLE usuario IS 'Usuarios del sistema: administradores y atletas';
-COMMENT ON COLUMN usuario.username IS 'Nombre de usuario único para login';
+COMMENT ON TABLE usuario IS 'Usuarios del sistema: administradores, entrenadores y atletas';
+COMMENT ON COLUMN usuario.username IS 'Nombre de usuario único para acceso a la aplicación';
+COMMENT ON COLUMN usuario.email IS 'Correo único del usuario para identificación y contacto';
 COMMENT ON COLUMN usuario.password_hash IS 'Hash de contraseña (bcrypt/argon2 en Node.js)';
-COMMENT ON COLUMN usuario.rol IS 'Rol: ADMIN o ATLETA';
+COMMENT ON COLUMN usuario.rol IS 'Rol único del usuario: ADMIN, ENTRENADOR o ATLETA';
 
 CREATE INDEX idx_usuario_username ON usuario(username);
+CREATE INDEX idx_usuario_email ON usuario(email);
+
+-- ====================================================================
+-- TABLA: entrenadores
+-- Descripción: Perfil propio del entrenador. La identidad y permisos viven en usuario.
+-- ====================================================================
+
+CREATE TABLE entrenadores (
+    id SERIAL PRIMARY KEY,
+    usuario_id INTEGER NOT NULL UNIQUE,
+    nombre VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT fk_entrenador_usuario FOREIGN KEY (usuario_id)
+        REFERENCES usuario(id) ON DELETE CASCADE
+);
+
+COMMENT ON TABLE entrenadores IS 'Perfil del entrenador asociado a un usuario';
+COMMENT ON COLUMN entrenadores.usuario_id IS 'FK obligatorio a usuario; un usuario solo puede tener un perfil de entrenador';
+COMMENT ON COLUMN entrenadores.nombre IS 'Nombre completo del entrenador';
+
+CREATE INDEX idx_entrenador_usuario_id ON entrenadores(usuario_id);
 
 -- ====================================================================
 -- TABLA: atleta
--- Descripción: Perfil de atleta con información base y estadísticas
+-- Descripción: Perfil propio del atleta. La identidad y permisos viven en usuario.
 -- ====================================================================
 
 CREATE TABLE atleta (
     id SERIAL PRIMARY KEY,
-    usuario_id INTEGER UNIQUE,
+    usuario_id INTEGER NOT NULL UNIQUE,
+    entrenador_id INTEGER,
     nombre VARCHAR(100) NOT NULL,
     sexo sexo_enum,
     peso NUMERIC(5, 2) CHECK (peso > 0),
@@ -50,13 +76,16 @@ CREATE TABLE atleta (
     lesiones_ultimo_anio JSONB DEFAULT '[]',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
-    CONSTRAINT fk_usuario FOREIGN KEY (usuario_id)
-        REFERENCES usuario(id) ON DELETE SET NULL
+
+    CONSTRAINT fk_atleta_usuario FOREIGN KEY (usuario_id)
+        REFERENCES usuario(id) ON DELETE CASCADE,
+    CONSTRAINT fk_atleta_entrenador FOREIGN KEY (entrenador_id)
+        REFERENCES entrenadores(id) ON DELETE SET NULL
 );
 
-COMMENT ON TABLE atleta IS 'Perfil de atleta vinculado a usuario';
-COMMENT ON COLUMN atleta.usuario_id IS 'FK a usuario (NULLABLE para admins sin perfil atleta)';
+COMMENT ON TABLE atleta IS 'Perfil del atleta vinculado a un usuario y, opcionalmente, a un entrenador';
+COMMENT ON COLUMN atleta.usuario_id IS 'FK obligatorio a usuario; un usuario solo puede tener un perfil de atleta';
+COMMENT ON COLUMN atleta.entrenador_id IS 'FK a entrenador responsable del atleta';
 COMMENT ON COLUMN atleta.nombre IS 'Nombre completo del atleta';
 COMMENT ON COLUMN atleta.sexo IS 'Sexo biológico';
 COMMENT ON COLUMN atleta.peso IS 'Peso en kg (no puede ser negativo)';
@@ -65,6 +94,7 @@ COMMENT ON COLUMN atleta.km_medios_ultimos_2_meses IS 'Promedio de km/semana en 
 COMMENT ON COLUMN atleta.lesiones_ultimo_anio IS 'JSON array de lesiones: [{"tipo": "...", "fecha": "...", "notas": "..."}]';
 
 CREATE INDEX idx_atleta_usuario_id ON atleta(usuario_id);
+CREATE INDEX idx_atleta_entrenador_id ON atleta(entrenador_id);
 
 -- ====================================================================
 -- TABLA: objetivo
@@ -76,11 +106,13 @@ CREATE TABLE objetivo (
     id SERIAL PRIMARY KEY,
     atleta_id INTEGER NOT NULL,
     nombre VARCHAR(150) NOT NULL,
+    distancia_objetivo VARCHAR(80),
+    marca_conseguida VARCHAR(120),
     fecha_objetivo DATE NOT NULL,
     activo BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
+
     CONSTRAINT fk_atleta FOREIGN KEY (atleta_id)
         REFERENCES atleta(id) ON DELETE CASCADE
 );
@@ -88,20 +120,23 @@ CREATE TABLE objetivo (
 COMMENT ON TABLE objetivo IS 'Objetivos de entrenamiento del atleta';
 COMMENT ON COLUMN objetivo.atleta_id IS 'FK a atleta (cascade delete)';
 COMMENT ON COLUMN objetivo.nombre IS 'Nombre del objetivo (ej: "Media maratón en 1:45")';
+COMMENT ON COLUMN objetivo.distancia_objetivo IS 'Distancia normalizada del objetivo; para "Otro" se guarda el texto manual introducido';
+COMMENT ON COLUMN objetivo.marca_conseguida IS 'Marca final conseguida por el atleta; NULL mientras el objetivo siga activo';
 COMMENT ON COLUMN objetivo.fecha_objetivo IS 'Fecha objetivo del evento/meta';
 COMMENT ON COLUMN objetivo.activo IS 'Solo un objetivo activo por atleta';
 
 CREATE INDEX idx_objetivo_atleta_id ON objetivo(atleta_id);
+CREATE INDEX idx_objetivo_distancia_objetivo ON objetivo(distancia_objetivo);
 
 -- Constraint: Un solo objetivo activo por atleta
-CREATE UNIQUE INDEX idx_objetivo_activo_por_atleta 
-    ON objetivo(atleta_id) 
+CREATE UNIQUE INDEX idx_objetivo_activo_por_atleta
+    ON objetivo(atleta_id)
     WHERE activo = true;
 
 -- ====================================================================
 -- TABLA: semana_entrenamiento
 -- Descripción: Semanas de entrenamiento del objetivo
--- Reglas: 
+-- Reglas:
 --   - Una semana puede no tener sesiones (vacaciones, recuperación)
 --   - No se pueden solapar fechas del mismo objetivo
 -- ====================================================================
@@ -113,13 +148,13 @@ CREATE TABLE semana_entrenamiento (
     fecha_fin DATE NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
+
     CONSTRAINT fk_objetivo FOREIGN KEY (objetivo_id)
         REFERENCES objetivo(id) ON DELETE CASCADE,
-    
+
     -- Validación básica: fecha_fin >= fecha_inicio
     CONSTRAINT fecha_valida CHECK (fecha_fin >= fecha_inicio),
-    
+
     -- No se solapan semanas del mismo objetivo
     CONSTRAINT no_solapamiento_fechas EXCLUDE USING gist (
         objetivo_id WITH =,
@@ -131,7 +166,7 @@ COMMENT ON TABLE semana_entrenamiento IS 'Semanas de entrenamiento (pueden estar
 COMMENT ON COLUMN semana_entrenamiento.objetivo_id IS 'FK a objetivo (cascade delete)';
 COMMENT ON COLUMN semana_entrenamiento.fecha_inicio IS 'Fecha inicio de la semana (lunes típicamente)';
 COMMENT ON COLUMN semana_entrenamiento.fecha_fin IS 'Fecha fin de la semana (domingo típicamente)';
-COMMENT ON CONSTRAINT no_solapamiento_fechas ON semana_entrenamiento 
+COMMENT ON CONSTRAINT no_solapamiento_fechas ON semana_entrenamiento
     IS 'EXCLUDE constraint: no se solapan semanas del mismo objetivo';
 
 CREATE INDEX idx_semana_objetivo_id ON semana_entrenamiento(objetivo_id);
@@ -145,26 +180,38 @@ CREATE INDEX idx_semana_fechas ON semana_entrenamiento(fecha_inicio, fecha_fin);
 CREATE TABLE sesion_entrenamiento (
     id SERIAL PRIMARY KEY,
     semana_id INTEGER NOT NULL,
-    orden SMALLINT NOT NULL DEFAULT 1,
+    orden VARCHAR(50) NOT NULL DEFAULT '1',
+    fecha_sesion DATE NOT NULL,
     descripcion TEXT NOT NULL,
+    observaciones TEXT,
     kilometros_planificados NUMERIC(5, 2),
+    kilometros_realizados NUMERIC(6, 2),
+    realizada BOOLEAN NOT NULL DEFAULT false,
+    fecha_realizada DATE,
+    registrado_por VARCHAR(100),
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
+
     CONSTRAINT fk_semana FOREIGN KEY (semana_id)
         REFERENCES semana_entrenamiento(id) ON DELETE CASCADE,
-    CONSTRAINT orden_positiva CHECK (orden > 0),
     CONSTRAINT orden_unico_por_semana UNIQUE (semana_id, orden)
 );
 
 COMMENT ON TABLE sesion_entrenamiento IS 'Sesiones de entrenamiento dentro de una semana';
 COMMENT ON COLUMN sesion_entrenamiento.semana_id IS 'FK a semana_entrenamiento (cascade delete)';
-COMMENT ON COLUMN sesion_entrenamiento.orden IS 'Orden de la sesión dentro de la semana; no hay fecha fija para mayor flexibilidad';
+COMMENT ON COLUMN sesion_entrenamiento.orden IS 'Orden de la sesión dentro de la semana; se calcula automáticamente';
+COMMENT ON COLUMN sesion_entrenamiento.fecha_sesion IS 'Fecha interna calculada automáticamente por la aplicación, siempre dentro del rango de la semana';
 COMMENT ON COLUMN sesion_entrenamiento.descripcion IS 'Descripción libre: "60 min Z2", "12 km suaves", "20 cal + 6x1000 + 10 enfr"';
+COMMENT ON COLUMN sesion_entrenamiento.observaciones IS 'Indicaciones opcionales del entrenador para el atleta';
 COMMENT ON COLUMN sesion_entrenamiento.kilometros_planificados IS 'Km planificados para la sesión';
+COMMENT ON COLUMN sesion_entrenamiento.kilometros_realizados IS 'Km reales realizados en la sesión (registro manual)';
+COMMENT ON COLUMN sesion_entrenamiento.realizada IS 'Marca si la sesión fue completada/relevada';
+COMMENT ON COLUMN sesion_entrenamiento.fecha_realizada IS 'Fecha en que la sesión fue realizada';
+COMMENT ON COLUMN sesion_entrenamiento.registrado_por IS 'Usuario que registró la realización (athlete/coach)';
 
 CREATE INDEX idx_sesion_semana_id ON sesion_entrenamiento(semana_id);
 CREATE INDEX idx_sesion_semana_orden ON sesion_entrenamiento(semana_id, orden);
+CREATE INDEX idx_sesion_semana_fecha ON sesion_entrenamiento(semana_id, fecha_sesion);
 
 -- ====================================================================
 -- TABLA: feedback_semanal
@@ -178,19 +225,20 @@ CREATE TABLE feedback_semanal (
     id SERIAL PRIMARY KEY,
     semana_id INTEGER NOT NULL UNIQUE,
     completada BOOLEAN NOT NULL DEFAULT true,
+    leido BOOLEAN NOT NULL DEFAULT false,
     motivo_no_completada VARCHAR(255),
     sensaciones TEXT,
     molestias TEXT,
-    comentario TEXT,
+    ritmo_rodaje TEXT,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    
+
     CONSTRAINT fk_semana FOREIGN KEY (semana_id)
         REFERENCES semana_entrenamiento(id) ON DELETE CASCADE,
-    
+
     -- Lógica: si no está completada, debe tener motivo
     CONSTRAINT motivo_requerido CHECK (
-        (completada = true) OR 
+        (completada = true) OR
         (completada = false AND motivo_no_completada IS NOT NULL)
     )
 );
@@ -198,12 +246,14 @@ CREATE TABLE feedback_semanal (
 COMMENT ON TABLE feedback_semanal IS 'Feedback semanal del atleta (1:1 con semana)';
 COMMENT ON COLUMN feedback_semanal.semana_id IS 'FK a semana_entrenamiento (UNIQUE, cascade delete)';
 COMMENT ON COLUMN feedback_semanal.completada IS 'true si la semana se completó según plan';
+COMMENT ON COLUMN feedback_semanal.leido IS 'Notificación de lectura para entrenador: false al crear, true al abrir detalle';
 COMMENT ON COLUMN feedback_semanal.motivo_no_completada IS 'Motivo de no completarla (enfermedad, lesión, etc)';
 COMMENT ON COLUMN feedback_semanal.sensaciones IS 'Sensaciones generales del atleta durante la semana';
 COMMENT ON COLUMN feedback_semanal.molestias IS 'Molestias físicas reportadas';
-COMMENT ON COLUMN feedback_semanal.comentario IS 'Comentario libre del atleta';
+COMMENT ON COLUMN feedback_semanal.ritmo_rodaje IS 'Ritmo medio en rodaje reportado por el atleta';
 
 CREATE INDEX idx_feedback_semana_id ON feedback_semanal(semana_id);
+CREATE INDEX idx_feedback_leido ON feedback_semanal(leido);
 
 -- ====================================================================
 -- ÍNDICES ADICIONALES PARA OPTIMIZACIÓN
@@ -221,7 +271,7 @@ CREATE INDEX idx_semana_objetivo_fecha ON semana_entrenamiento(objetivo_id, fech
 
 -- Vista: Obtener objetivo activo por atleta
 CREATE OR REPLACE VIEW v_objetivo_activo AS
-SELECT 
+SELECT
     a.id as atleta_id,
     a.nombre as atleta_nombre,
     o.id as objetivo_id,
@@ -231,7 +281,7 @@ SELECT
 FROM atleta a
 LEFT JOIN objetivo o ON a.id = o.atleta_id AND o.activo = true;
 
-COMMENT ON VIEW v_objetivo_activo IS 
+COMMENT ON VIEW v_objetivo_activo IS
     'Vista para obtener rápidamente el objetivo activo de cada atleta';
 
 -- ====================================================================
@@ -248,55 +298,67 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- Aplicar trigger a todas las tablas
-CREATE TRIGGER trg_usuario_updated_at 
+CREATE TRIGGER trg_usuario_updated_at
     BEFORE UPDATE ON usuario
-    FOR EACH ROW 
+    FOR EACH ROW
     EXECUTE FUNCTION actualizar_updated_at();
 
-CREATE TRIGGER trg_atleta_updated_at 
+CREATE TRIGGER trg_entrenador_updated_at
+    BEFORE UPDATE ON entrenadores
+    FOR EACH ROW
+    EXECUTE FUNCTION actualizar_updated_at();
+
+CREATE TRIGGER trg_atleta_updated_at
     BEFORE UPDATE ON atleta
-    FOR EACH ROW 
+    FOR EACH ROW
     EXECUTE FUNCTION actualizar_updated_at();
 
-CREATE TRIGGER trg_objetivo_updated_at 
+CREATE TRIGGER trg_objetivo_updated_at
     BEFORE UPDATE ON objetivo
-    FOR EACH ROW 
+    FOR EACH ROW
     EXECUTE FUNCTION actualizar_updated_at();
 
-CREATE TRIGGER trg_semana_updated_at 
+CREATE TRIGGER trg_semana_updated_at
     BEFORE UPDATE ON semana_entrenamiento
-    FOR EACH ROW 
+    FOR EACH ROW
     EXECUTE FUNCTION actualizar_updated_at();
 
-CREATE TRIGGER trg_sesion_updated_at 
+CREATE TRIGGER trg_sesion_updated_at
     BEFORE UPDATE ON sesion_entrenamiento
-    FOR EACH ROW 
+    FOR EACH ROW
     EXECUTE FUNCTION actualizar_updated_at();
 
-CREATE TRIGGER trg_feedback_updated_at 
+CREATE TRIGGER trg_feedback_updated_at
     BEFORE UPDATE ON feedback_semanal
-    FOR EACH ROW 
+    FOR EACH ROW
     EXECUTE FUNCTION actualizar_updated_at();
 
 -- ====================================================================
 -- SEED DATA OPCIONAL (Para desarrollo)
 -- ====================================================================
 
--- Descomenta para insertar datos de prueba:
-
 /*
 -- Usuario admin
-INSERT INTO usuario (username, password_hash, rol) 
-VALUES ('admin', '$2b$12$...', 'ADMIN');
+INSERT INTO usuario (username, email, password_hash, rol)
+VALUES ('admin', 'admin@club.test', '$2b$12$...', 'ADMIN');
+
+-- Usuario entrenador
+INSERT INTO usuario (username, email, password_hash, rol)
+VALUES ('coach.pepe', 'coach.pepe@club.test', '$2b$12$...', 'ENTRENADOR');
+
+-- Entrenador
+INSERT INTO entrenadores (usuario_id, nombre)
+VALUES (2, 'Pepito García');
 
 -- Usuario atleta
-INSERT INTO usuario (username, password_hash, rol)
-VALUES ('juan', '$2b$12$...', 'ATLETA');
+INSERT INTO usuario (username, email, password_hash, rol)
+VALUES ('juan', 'juan@club.test', '$2b$12$...', 'ATLETA');
 
 -- Atleta
-INSERT INTO atleta (usuario_id, nombre, sexo, peso, dias_disponibles, km_medios_ultimos_2_meses)
+INSERT INTO atleta (usuario_id, entrenador_id, nombre, sexo, peso, dias_disponibles, km_medios_ultimos_2_meses)
 VALUES (
-    2,
+    3,
+    1,
     'Juan Pérez',
     'M',
     75.50,
@@ -305,29 +367,22 @@ VALUES (
 );
 
 -- Objetivo
-INSERT INTO objetivo (atleta_id, nombre, fecha_objetivo, activo)
-VALUES (1, 'Media maratón en 1:45', '2026-09-15', true);
+INSERT INTO objetivo (atleta_id, nombre, distancia_objetivo, fecha_objetivo, activo)
+VALUES (1, 'Media maratón en 1:45', 'Media Maratón', '2026-09-15', true);
 
 -- Semana
 INSERT INTO semana_entrenamiento (objetivo_id, fecha_inicio, fecha_fin)
 VALUES (1, '2026-06-02', '2026-06-08');
 
 -- Sesiones
-INSERT INTO sesion_entrenamiento (semana_id, fecha, descripcion, kilometros_planificados)
-VALUES 
-    (1, '2026-06-02', '60 minutos Z2', 12.5),
-    (1, '2026-06-04', '20 cal + 6x1000 + 10 enfr', 14.0),
-    (1, '2026-06-06', '30 km suave', 30.0),
-    (1, '2026-06-08', '20 minutos Z1', 5.0);
+INSERT INTO sesion_entrenamiento (semana_id, orden, fecha_sesion, descripcion, observaciones, kilometros_planificados)
+VALUES
+    (1, '1', '2026-06-02', '60 minutos Z2', 'Rodaje muy suave', 12.5),
+    (1, '2', '2026-06-04', '20 cal + 6x1000 + 10 enfr', 'Recuperar 2 minutos entre series', 14.0),
+    (1, '3', '2026-06-06', '30 km suave', 'No superar zona 2', 30.0),
+    (1, '4', '2026-06-08', '20 minutos Z1', 'Mantener buena técnica', 5.0);
 
 -- Feedback
 INSERT INTO feedback_semanal (semana_id, completada, sensaciones, molestias)
 VALUES (1, true, 'Me sentí bien, con energía', 'Ligera molestia en rodilla derecha');
 */
-
--- ====================================================================
--- FIN DEL SCRIPT
--- ====================================================================
-
-COMMENT ON SCHEMA public IS 'Schema de Training Tool V1';
-

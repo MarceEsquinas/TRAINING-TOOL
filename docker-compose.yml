@@ -1,0 +1,52 @@
+
+services:
+  db:
+    image: postgres:17.6
+    container_name: training_tool_db
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    ports:
+      - "5433:5432"
+    volumes:
+      - training_tool_db_data:/var/lib/postgresql/data
+    networks:
+      - training_tool_network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: training_tool_backend
+    restart: unless-stopped
+    env_file:
+      - .env.docker
+    ports:
+      - "3001:3000"
+    networks:
+      - training_tool_network
+    depends_on:
+      - db
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: http://localhost:3001
+    container_name: training_tool_frontend
+    restart: unless-stopped
+    ports:
+      - "5174:80"
+    depends_on:
+      - backend
+    networks:
+      - training_tool_network
+
+volumes:
+  training_tool_db_data:
+    external: true
+
+networks:
+  training_tool_network:
+    external: true

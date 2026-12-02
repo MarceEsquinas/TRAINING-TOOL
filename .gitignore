@@ -24,3 +24,4 @@ Thumbs.db
 # Local editor settings (optional to share)
 .vscode/*
 !.vscode/extensions.json
+.env.docker

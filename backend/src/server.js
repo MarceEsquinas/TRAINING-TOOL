@@ -15,10 +15,12 @@ import authRoute from './routes/negocio/authRoute.js';
 import perfilRoute from './routes/negocio/perfilRoute.js';
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 // Middleware para parsear JSON en el cuerpo de las peticiones.
-app.use(cors());
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:5174'
+}));//app.use(cors()); he modificado para que no pueda acceder cualquiera
 app.use(express.json());
 
 // Rutas CRUD: operaciones básicas sobre las entidades del sistema.

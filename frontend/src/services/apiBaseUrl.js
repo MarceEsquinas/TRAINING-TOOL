@@ -1,9 +1,13 @@
 // URL base compartida para todas las llamadas HTTP del frontend.
-// Prioriza variables de entorno de Vite y usa localhost en desarrollo.
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  'http://localhost:3000'
+const configuredApiBaseUrl =
+  import.meta.env.VITE_API_BASE_URL?.trim() ||
+  import.meta.env.VITE_API_URL?.trim()
+
+if (!configuredApiBaseUrl && import.meta.env.PROD) {
+  throw new Error('Configura VITE_API_BASE_URL o VITE_API_URL para producción')
+}
+
+export const API_BASE_URL = configuredApiBaseUrl || 'http://localhost:3000'
 
 // Igual que fetch, pero añade el token guardado en el login.
 export function fetchWithAuth(url, options = {}) {

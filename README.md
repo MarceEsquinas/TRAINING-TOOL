@@ -132,3 +132,11 @@ npm run dev
 ```
 
 Vite muestra en la terminal la dirección donde abrir la aplicación. Por defecto el frontend llama a `http://localhost:3000`. Para usar otra dirección, define `VITE_API_BASE_URL` en `frontend/.env`.
+
+## Preparación para producción
+
+- **Render (backend):** configura `backend` como directorio raíz, `npm ci` como comando de instalación y `npm start` como comando de inicio. Define `NODE_ENV=production`, `DATABASE_URL` con la URL pooled de Neon, `JWT_SECRET` y `FRONTEND_URL` con el origen HTTPS exacto del frontend. Render proporciona `PORT`.
+- **Neon:** el backend usa `pg` y exige TLS con verificación completa del certificado cuando `NODE_ENV=production` y se utiliza `DATABASE_URL`. Para migraciones o copias de seguridad utiliza una conexión directa, no la URL pooled.
+- **Vercel (frontend):** configura `frontend` como directorio raíz, `npm run build` como comando de compilación y `dist` como directorio de salida. Define `VITE_API_BASE_URL` con la URL HTTPS del backend antes de compilar. Las variables `VITE_*` son públicas y no deben contener secretos. La configuración de Vercel redirige las rutas de la aplicación a `index.html`.
+
+La URL de Neon y `JWT_SECRET` solo deben configurarse como secretos del backend; no los incluyas en el frontend ni en el repositorio.

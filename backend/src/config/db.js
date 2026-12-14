@@ -6,7 +6,11 @@ dotenv.config();
 
 let connectionString = process.env.DATABASE_URL;
 
-if (connectionString && process.env.NODE_ENV === 'production') {
+if (process.env.NODE_ENV === 'production') {
+  if (!connectionString || !connectionString.trim()) {
+    throw new Error('DATABASE_URL es obligatoria en producción');
+  }
+
   let url;
   try {
     url = new URL(connectionString);

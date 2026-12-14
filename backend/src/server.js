@@ -14,6 +14,14 @@ import administracionRoute from './routes/negocio/administracionRoute.js';
 import authRoute from './routes/negocio/authRoute.js';
 import perfilRoute from './routes/negocio/perfilRoute.js';
 
+if (process.env.NODE_ENV === 'production') {
+  for (const name of ['FRONTEND_URL', 'JWT_SECRET']) {
+    if (!process.env[name] || !process.env[name].trim()) {
+      throw new Error(`${name} es obligatoria en producción`);
+    }
+  }
+}
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -45,6 +53,6 @@ app.get('/', (req, res) => {
   res.send('la cosa va bien');
 });
 
-app.listen(PORT, () => {
-  console.log(`Servidor escuchando en http://localhost:${PORT}`);
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Servidor escuchando en el puerto ${PORT}`);
 });
